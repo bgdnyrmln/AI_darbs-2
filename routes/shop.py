@@ -1,28 +1,14 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request
+from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
 from models import Product, CartItem, Order, OrderItem
 from database import db
 from flask_login import current_user, login_required
 from forms import AddToCartForm, CheckoutForm
+from chatbot_integration.chatbot_service import ChatbotService
 
 shop_bp = Blueprint('shop', __name__, template_folder='../templates')
 
-def get_products_from_db():
-    """
-    Fetches all products from the database and formats them into a simple string for the LLM.
-    """
-    try:
-        products = Product.query.all()
-        if not products:
-            return "There are currently no products available in the shop."
-        
-        product_list_str = "Here is a list of available products:\n"
-        for p in products:
-            product_list_str += f"- Name: {p.name}, Price: ${p.price:.2f}, Stock: {p.stock}\n"
-        
-        return product_list_str
-    except Exception as e:
-        print(f"Error fetching products from DB: {e}")
-        return "I was unable to access the product catalog."
+
+
 
 @shop_bp.route('/shop')
 def product_list():
@@ -123,3 +109,70 @@ def checkout():
 def purchase_history():
     orders = current_user.orders.order_by(Order.order_date.desc()).all()
     return render_template('purchase_history.html', title='Purchase History', orders=orders)
+
+
+
+def get_products_list():
+    try:
+        products = Product.query.all()
+        products_list = []
+        for product in products:
+            products_list.append({
+                'id': product.id,
+                'name': product.name,
+                'description': product.description if hasattr(product, 'description') else '',
+                'price': float(product.price),
+                'stock': product.stock
+            })
+        return products_list
+    except Exception as e:
+        print(f"Error fetching products from DB: {e}")
+        return []
+
+
+chatbot_service = ChatbotService()
+
+@shop_bp.route('/chatbot', methods=['POST'])
+def chatbot():
+    try:
+        # receive data from the request
+        data = request.get_json()
+
+        # validate that a message was provided
+        if not data or 'message' not in data:
+            return jsonify({
+                'response': 'Please send a valid message.',
+                'success': False,
+                'error': 'No message received'
+            }), 400
+
+        user_message = data.get('message', '').strip()
+        chat_history = data.get('chat_history', [])
+
+        # check for empty message
+        if not user_message:
+            return jsonify({
+                'response': 'Please enter a message.',
+                'success': False,
+                'error': 'Empty message'
+            }), 400
+
+        # get product list from the database
+        products = get_products_list()
+
+        # call the chatbot service
+        response = chatbot_service.get_chatbot_response(
+            user_message=user_message,
+            chat_history=chat_history,
+            products=products
+        )
+
+        return jsonify(response), 200
+
+    except Exception as e:
+        print(f"Error in /chatbot endpoint: {str(e)}")
+        return jsonify({
+            'response': 'Sorry, a server error occurred. Please try again.',
+            'success': False,
+            'error': str(e)
+        }), 500
