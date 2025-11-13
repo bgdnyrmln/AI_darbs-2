@@ -5,36 +5,74 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatInput = document.querySelector(".chat-input textarea");
     const sendChatBtn = document.querySelector(".chat-input span");
 
-    // 1. SOLIS: Izveidot mainīgo sarunas vēstures glabāšanai.
+    // variable for storing chat history
+    let chatHistory = [];
+
 
     const createChatLi = (message, className) => {
         const chatLi = document.createElement("li");
         chatLi.classList.add("chat", className);
-        let chatContent = className === "outgoing" ? `<p></p>` : `<span class="material-symbols-outlined">smart_toy</span><p></p>`;
+        let chatContent = className === "outgoing" 
+            ? `<p></p>` 
+            : `<span class="material-symbols-outlined">smart_toy</span><p></p>`;
         chatLi.innerHTML = chatContent;
         chatLi.querySelector("p").textContent = message;
         return chatLi;
     }
 
-    // 2. SOLIS: Implementēt funkciju, kas sazinās ar serveri.
+    // connect to server
     const generateResponse = (incomingChatLi) => {
         const API_URL = "/chatbot";
         const messageElement = incomingChatLi.querySelector("p");
 
-        // TODO: Sagatavot pieprasījuma opcijas (request options)
-        // Izveidojiet JSON virknes objektu, kas satur gan pēdējo lietotāja ziņu, gan visu iepriekšējo sarunas vēsturi.
+
         const requestOptions = {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                message: chatHistory[chatHistory.length - 1].content, // last user message
+                chat_history: chatHistory.slice(0, -1) // all previous message history
+            })
         };
 
-        // TODO: Izsaukt `fetch()` ar izveidotajām opcijām.
-        // Pēc atbildes saņemšanas:
-        // 1. Atjaunojiet `messageElement` saturu ar saņemto atbildi.
-        // 2. Pievienojiet bota atbildi mainīgajā sarunas vēstures glabāšanai.
+
+        fetch(API_URL, requestOptions)
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`Error! Status: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                // update messageElement content with received response
+                if (data.response) {
+                    messageElement.textContent = data.response;
+                    
+                    chatHistory.push({
+                        role: "assistant",
+                        content: data.response
+                    });
+                } else {
+                    messageElement.textContent = "Sorry, could not get a response.";
+                    messageElement.classList.add("error");
+                }
+            })
+            .catch(error => {
+                console.error("Error communicating with chatbot:", error);
+                messageElement.textContent = "Sorry, an error occurred. Please try again.";
+                messageElement.classList.add("error");
+            })
+            .finally(() => {
+                chatbox.scrollTo(0, chatbox.scrollHeight);
+            });
     }
 
     const handleChat = () => {
         const userMessage = chatInput.value.trim();
-        if(!userMessage) return;
+        
+        if (!userMessage) return;
 
         chatInput.value = "";
         chatInput.style.height = `auto`;
@@ -42,8 +80,10 @@ document.addEventListener('DOMContentLoaded', () => {
         chatbox.appendChild(createChatLi(userMessage, "outgoing"));
         chatbox.scrollTo(0, chatbox.scrollHeight);
         
-        // 3. SOLIS: Pievienot lietotāja ziņu mainīgajā sarunas vēstures glabāšanai
-        // TODO: Pievienojiet ziņu masīvam pareizajā formātā (kā objektu ar "role" un "content").
+        chatHistory.push({
+            role: "user",
+            content: userMessage
+        });
         
         setTimeout(() => {
             const incomingChatLi = createChatLi("Thinking...", "incoming");
@@ -59,7 +99,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     chatInput.addEventListener("keydown", (e) => {
-        if(e.key === "Enter" && !e.shiftKey && window.innerWidth > 800) {
+        if (e.key === "Enter" && !e.shiftKey && window.innerWidth > 800) {
             e.preventDefault();
             handleChat();
         }
